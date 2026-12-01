@@ -94,16 +94,19 @@ def _err(e):
 @app.route('/api/v1/datasets', methods=['GET'])
 def api_datasets():
     rows = _q("""SELECT s.idSpecie, s.SpecieName, s.Build, arr.SNPArrayName,
-                 (SELECT COUNT(*) FROM Cultivar c WHERE c.Specie_idSpecie=s.idSpecie)
+                 (SELECT COUNT(*) FROM Cultivar c WHERE c.Specie_idSpecie=s.idSpecie),
+                 (SELECT COUNT(*) FROM Accession a JOIN Cultivar c ON a.Cultivar_idCultivar=c.idCultivar
+                  WHERE c.Specie_idSpecie=s.idSpecie)
                  FROM Specie s LEFT JOIN SNPArray arr ON arr.idSNPArray=s.Specie_idSNPArray""")
     chroms = defaultdict(dict)
     for sid, build, ch, n in _q("""SELECT Specie_idSpecie, Specie_Build, Chromosome, COUNT(*) FROM SNP_Coordinates
                                    GROUP BY Specie_idSpecie, Specie_Build, Chromosome"""):
         chroms[(sid, build)][ch] = n
-    return _json({'datasets': [{'species': name, 'build': build, 'array': arr, 'lines': n,
+    return _json({'note': 'lines = distinct line (cultivar) names; accessions = genotyped samples (a line can have several, e.g. duplicate genebank accessions)',
+                  'datasets': [{'species': name, 'build': build, 'array': arr, 'lines': n, 'accessions': na,
                                 'markers_per_chromosome': chroms.get((sid, build), {}),
                                 'aliases': [k for k, v in ALIASES.items() if v == name]}
-                               for sid, name, build, arr, n in rows],
+                               for sid, name, build, arr, n, na in rows],
                   'site': 'https://snpdb.appliedbioinformatics.com.au'})
 
 
@@ -302,7 +305,8 @@ def api_haplotype():
     return _json({'note': note, 'species': species, 'build': build, 'chrom': chrom, 'start': start, 'end': end,
                   'reference': {'line': ref_line, 'accession': ref_acc},
                   'haplotype': [{'id': m, 'pos': markers[m][0], 'genotype': ref_gt[m]} for m in order],
-                  'accessions_tested': len(calls), 'markers_in_region': len(markers),
+                  'accessions_tested': len(calls), 'lines_tested': len(set(line_of[a] for a in calls)),
+                  'markers_in_region': len(markers),
                   'informative_markers': len(ref_gt), 'max_mismatch': max_mm, 'min_maf': min_maf,
                   'min_called': min_called, 'n_matching': len(matches),
                   'fraction_matching': round(frac, 4), 'matching': matches[:limit],
